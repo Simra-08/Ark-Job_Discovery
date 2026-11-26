@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "ark-job-discovery": {
+      "type": "stdio",
+      "command": "E:\\ARK\\.venv\\Scripts\\python.exe",
+      "args": [
+        "E:\\ARK\\ark_job_mcp_mvp\\ark_job_mcp\\server.py"
+      ]
+    }
+  }
+}

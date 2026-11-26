@@ -1,7 +1,12 @@
-import { Mountain, FileText, Mic, TrendingUp, BookOpen, Trophy, User } from 'lucide-react'
+import { Mountain, FileText, Mic, TrendingUp, BookOpen, Trophy, User, BriefcaseBusiness } from 'lucide-react'
 const items = [
-  ['home', Mountain, 'Base camp'], ['resume', FileText, 'Resume tailor'], ['interview', Mic, 'Mock interview'],
-  ['progress', TrendingUp, 'Progress'], ['courses', BookOpen, 'Courses'], ['hackathons', Trophy, 'Hackathons'],
+  ['home', Mountain, 'Base camp'],
+  ['resume', FileText, 'Resume tailor'],
+  ['interview', Mic, 'Mock interview'],
+  ['progress', TrendingUp, 'Progress'],
+  ['courses', BookOpen, 'Courses'],
+  ['hackathons', Trophy, 'Hackathons'],
+  ['jobs', BriefcaseBusiness, 'Job discovery'],
 ]
 export default function Sidebar({ page }) {
   return (

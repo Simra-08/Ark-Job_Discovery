@@ -8,8 +8,10 @@ import Progress from './pages/Progress.jsx'
 import Courses from './pages/Courses.jsx'
 import Login from './pages/Login.jsx'
 import Hackathons from './pages/Hackathons.jsx'
+import Jobs from './pages/Jobs.jsx'
 
-export const ROUTES = { home: Landing, resume: Resume, interview: Interview, progress: Progress, courses: Courses, hackathons: Hackathons, login: Login }
+
+export const ROUTES = { home: Landing, resume: Resume, interview: Interview, progress: Progress, courses: Courses, hackathons: Hackathons, jobs: Jobs, login: Login }
 const read = () => (location.hash.slice(1) in ROUTES ? location.hash.slice(1) : 'home')
 
 export default function App() {

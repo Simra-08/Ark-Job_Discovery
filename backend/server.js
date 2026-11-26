@@ -1,124 +1,190 @@
+
 import 'dotenv/config'
 import express from 'express'
-import session from 'express-session'
 import cors from 'cors'
+import session from 'express-session'
 import passport from 'passport'
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20'
 import { Strategy as GitHubStrategy } from 'passport-github2'
+import { callJobTool } from './jobMcp.js'
 
 const app = express()
 const PORT = process.env.PORT || 3001
-const FRONTEND = process.env.FRONTEND_URL || 'http://localhost:5173'
-const BACKEND = process.env.BACKEND_URL || 'http://localhost:3001'
 
-// ── Middleware ────────────────────────────────────────────────
-app.use(cors({ origin: FRONTEND, credentials: true }))
+// ── Middleware ───────────────────────────────────────────────
+
+app.use(cors({
+  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+  credentials: true,
+}))
+
 app.use(express.json())
+
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'dev-secret-change-me',
+  secret: process.env.SESSION_SECRET || 'ark-development-secret',
   resave: false,
   saveUninitialized: false,
   cookie: {
-    secure: false,          // set true in production with HTTPS
     httpOnly: true,
-    sameSite: 'lax',
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    secure: false,
+    maxAge: 24 * 60 * 60 * 1000,
   },
 }))
+
 app.use(passport.initialize())
 app.use(passport.session())
 
-// ── Passport – Google OAuth 2.0 ──────────────────────────────
-passport.use(new GoogleStrategy({
-  clientID: process.env.GOOGLE_CLIENT_ID,
-  clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-  callbackURL: `${BACKEND}/api/auth/google/callback`,
-}, (_accessToken, _refreshToken, profile, done) => {
-  // In production, look up / create a DB user here.
-  // For now we just pass the profile through.
-  const user = {
-    id: profile.id,
-    name: profile.displayName,
-    email: profile.emails?.[0]?.value,
-    avatar: profile.photos?.[0]?.value,
-  }
-  done(null, user)
-}))
+// ── Passport Session ────────────────────────────────────────
 
-// ── Passport – GitHub OAuth ──────────────────────────────────
-const githubReady = Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET)
-if (githubReady) {
-  passport.use(new GitHubStrategy({
-    clientID: process.env.GITHUB_CLIENT_ID,
-    clientSecret: process.env.GITHUB_CLIENT_SECRET,
-    callbackURL: `${BACKEND}/api/auth/github/callback`,
-    scope: ['user:email'],
-  }, (_accessToken, _refreshToken, profile, done) => {
-    done(null, {
-      id: 'gh-' + profile.id,
-      name: profile.displayName || profile.username,
-      email: profile.emails?.[0]?.value,
-      avatar: profile.photos?.[0]?.value,
-    })
-  }))
+passport.serializeUser((user, done) => {
+  done(null, user)
+})
+
+passport.deserializeUser((user, done) => {
+  done(null, user)
+})
+
+// ── Google OAuth ────────────────────────────────────────────
+
+if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+  passport.use(
+    new GoogleStrategy(
+      {
+        clientID: process.env.GOOGLE_CLIENT_ID,
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+        callbackURL:
+          `${process.env.BACKEND_URL || 'http://localhost:3001'}/api/auth/google/callback`,
+      },
+      (accessToken, refreshToken, profile, done) => {
+        return done(null, {
+          id: profile.id,
+          name: profile.displayName,
+          email: profile.emails?.[0]?.value,
+          photo: profile.photos?.[0]?.value,
+          provider: 'google',
+        })
+      }
+    )
+  )
 }
 
-passport.serializeUser((user, done) => done(null, user))
-passport.deserializeUser((user, done) => done(null, user))
+// ── GitHub OAuth ───────────────────────────────────────────
 
-// ── Auth routes ──────────────────────────────────────────────
+if (process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET) {
+  passport.use(
+    new GitHubStrategy(
+      {
+        clientID: process.env.GITHUB_CLIENT_ID,
+        clientSecret: process.env.GITHUB_CLIENT_SECRET,
+        callbackURL:
+          `${process.env.BACKEND_URL || 'http://localhost:3001'}/api/auth/github/callback`,
+        scope: ['user:email'],
+      },
+      (accessToken, refreshToken, profile, done) => {
+        return done(null, {
+          id: profile.id,
+          name: profile.displayName || profile.username,
+          email: profile.emails?.[0]?.value || null,
+          photo: profile.photos?.[0]?.value,
+          provider: 'github',
+        })
+      }
+    )
+  )
+}
 
-// Start Google OAuth flow
-app.get('/api/auth/google',
-  passport.authenticate('google', { scope: ['profile', 'email'] })
+// ── Google Login ────────────────────────────────────────────
+
+app.get('/api/auth/google', passport.authenticate('google', {
+  scope: ['profile', 'email'],
+}))
+
+app.get(
+  '/api/auth/google/callback',
+  passport.authenticate('google', { failureRedirect: '/' }),
+  (req, res) => {
+    res.redirect(process.env.FRONTEND_URL || 'http://localhost:5173')
+  }
 )
 
-// Google callback
-app.get('/api/auth/google/callback',
-  passport.authenticate('google', { failureRedirect: `${FRONTEND}/#login` }),
-  (_req, res) => res.redirect(`${FRONTEND}/#home`)
+// ── GitHub Login ───────────────────────────────────────────
+
+app.get('/api/auth/github', passport.authenticate('github'))
+
+app.get(
+  '/api/auth/github/callback',
+  passport.authenticate('github', { failureRedirect: '/' }),
+  (req, res) => {
+    res.redirect(process.env.FRONTEND_URL || 'http://localhost:5173')
+  }
 )
 
-// Start GitHub OAuth flow
-app.get('/api/auth/github', (req, res, next) => {
-  if (!githubReady) return res.status(501).send('GitHub login is not configured yet. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to backend/.env')
-  passport.authenticate('github', { scope: ['user:email'] })(req, res, next)
-})
+// ── Authentication API ──────────────────────────────────────
 
-// GitHub callback
-app.get('/api/auth/github/callback', (req, res, next) => {
-  if (!githubReady) return res.redirect(`${FRONTEND}/#login`)
-  passport.authenticate('github', { failureRedirect: `${FRONTEND}/#login` })(req, res, () => res.redirect(`${FRONTEND}/#home`))
-})
-
-// Get current user
 app.get('/api/auth/me', (req, res) => {
   if (req.isAuthenticated()) {
-    res.json({ user: req.user })
-  } else {
-    res.json({ user: null })
+    return res.json({ user: req.user })
   }
+
+  res.json({ user: null })
 })
 
-// Logout
 app.post('/api/auth/logout', (req, res) => {
-  req.logout(() => {
+  req.logout((err) => {
+    if (err) {
+      return res.status(500).json({ error: 'Logout failed' })
+    }
+
     req.session.destroy(() => {
       res.clearCookie('connect.sid')
-      res.json({ ok: true })
+      res.json({ success: true })
     })
   })
 })
 
-// ── Health check ─────────────────────────────────────────────
-app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
+// ── Health Check ────────────────────────────────────────────
 
-// ── Start ────────────────────────────────────────────────────
-app.listen(PORT, () => {
-  console.log(`✓ Ark backend running on ${BACKEND}`)
-  console.log(`  Google OAuth callback: ${BACKEND}/api/auth/google/callback`)
-  if (!process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID === 'your-client-id-here.apps.googleusercontent.com') {
-    console.log('\n⚠  GOOGLE_CLIENT_ID not set — copy .env.example to .env and add your credentials.')
-    console.log('   https://console.cloud.google.com/apis/credentials\n')
+app.get('/api/health', (req, res) => {
+  res.json({
+    status: 'ok',
+    message: 'Ark backend is running',
+  })
+})
+
+// ── Ark Job Discovery MCP API ───────────────────────────────
+
+app.post('/api/jobs/search', async (req, res) => {
+  try {
+    const result = await callJobTool('search_jobs', req.body)
+    res.json(result)
+  } catch (error) {
+    console.error('Job search error:', error)
+    res.status(500).json({ error: 'Job search failed' })
   }
+})
+
+app.post('/api/jobs/details', async (req, res) => {
+  try {
+    const result = await callJobTool('get_job_details', req.body)
+    res.json(result)
+  } catch (error) {
+    console.error('Job details error:', error)
+    res.status(500).json({ error: 'Could not fetch job details' })
+  }
+})
+
+app.post('/api/jobs/rank', async (req, res) => {
+  try {
+    const result = await callJobTool('rank_jobs', req.body)
+    res.json(result)
+  } catch (error) {
+    console.error('Job ranking error:', error)
+    res.status(500).json({ error: 'Job ranking failed' })
+  }
+})
+
+// ── Start Server ───────────────────────────────────────────
+
+app.listen(PORT, () => {
+  console.log(`Ark backend running on http://localhost:${PORT}`)
 })
